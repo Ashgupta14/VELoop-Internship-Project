@@ -15,3 +15,17 @@ npm run dev
 Run `npm test` and `npm run build` from the frontend directory to verify the project.
 
 ![Giveaway homepage](frontend/docs/desktop.png)
+
+## Giveaway API
+
+The [Express backend](backend/) runs independently of the frontend in this batch. See the [API guide](backend/README.md) for local setup, demo access and endpoint examples. Data resets on restart. Do not use real personal information.
+
+```sh
+cd backend
+npm ci
+npm run setup
+npm test
+npm start
+```
+
+Run setup only once. Open [API health](http://127.0.0.1:4000/api/health) after starting the server.
