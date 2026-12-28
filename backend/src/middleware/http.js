@@ -5,18 +5,19 @@ export const allowOrigin = (origin) => (req, res, next) => {
     if (req.headers.origin !== origin) throw new ApiError(403, "ORIGIN_DENIED");
     res.set({
       "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Headers":
+        "Authorization, Content-Type, X-Device-ID",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     });
   }
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 };
-export const authorize = (sessions, role) => (req, res, next) => {
+export const authorize = (sessions, role) => async (req, res, next) => {
   const token = /^Bearer (\S+)$/.exec(req.headers.authorization || "")?.[1];
-  const user = sessions.get(token);
+  const user = await sessions.get(token, req);
   if (!user) throw new ApiError(401, "LOGIN_REQUIRED");
-  if (user.role !== role) throw new ApiError(403, "FORBIDDEN");
+  if (role && user.role !== role) throw new ApiError(403, "FORBIDDEN");
   req.user = user;
   res.set("Cache-Control", "no-store");
   next();

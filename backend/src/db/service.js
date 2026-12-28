@@ -1,5 +1,6 @@
 import { randomUUID, createCipheriv, randomBytes } from "node:crypto";
 import { ApiError, schemas } from "../services/giveaways.js";
+import { assess } from "../services/risk.js";
 import { day } from "../store.js";
 function seal(data, key) {
   const iv = randomBytes(12),
@@ -128,15 +129,29 @@ export function mongoService(db, key, clock = Date.now) {
               ? "CLAIM_NOT_ALLOWED"
               : "DRAW_FINALIZED",
         );
+      if (err.risk || err.code === "ALREADY_PARTICIPATING") {
+        const risk = err.risk || {
+          riskScore: 30,
+          signals: ["DUPLICATE_ENTRY"],
+          action: "BLOCKED",
+          createdAt: clock(),
+        };
+        await db.Fraud.create({
+          ...risk,
+          giveawayId,
+          userId,
+          requestId: meta.requestId,
+        });
+      }
       if (err instanceof ApiError)
         await Audit.create({ ...meta, at: clock(), result: err.code });
       throw err;
     }
   }
-  function join(id, uid) {
+  function join(id, uid, signals) {
     return action("JOIN", id, uid, async (session) => {
       const g = await one(id, session);
-      await member(uid, session);
+      const account = await member(uid, session);
       const now = clock(),
         filter = { giveawayId: id, userId: uid };
       if (now >= g.endsAt || g.finalized)
@@ -144,6 +159,15 @@ export function mongoService(db, key, clock = Date.now) {
       if (now < g.startsAt) throw new ApiError(409, "GIVEAWAY_NOT_ACTIVE");
       if (await Entry.exists(filter).session(session))
         throw new ApiError(409, "ALREADY_PARTICIPATING");
+      const risk = await assess(db, session, account, id, signals, now);
+      if (risk) {
+        if (risk.action !== "OBSERVED") {
+          const err = new ApiError(403, "SUSPICIOUS_ACTIVITY");
+          err.risk = risk;
+          throw err;
+        }
+        await write(db.Fraud, { ...filter, ...risk }, session);
+      }
       const { amount, currency, prizeId } = g;
       const before = await Wallet.findOneAndUpdate(
         { _id: uid, [currency]: { $gte: amount } },
@@ -165,6 +189,7 @@ export function mongoService(db, key, clock = Date.now) {
         {
           ...row,
           eligible: true,
+          ...signals,
           entryAmount: amount,
           entryCurrency: currency,
         },

@@ -19,7 +19,7 @@ export function controllers(s) {
           check.data.giveawayId !== req.params.id)
       )
         throw new ApiError(400, "INVALID_JOIN_REQUEST");
-      return s.join(req.params.id, req.user.id);
+      return s.join(req.params.id, req.user.id, req.user.signals);
     },
     claim: (req) => s.claim(req.params.id, req.user.id, req.body),
     myClaim: (req) => s.myClaim(req.params.id, req.user.id),

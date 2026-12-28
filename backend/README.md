@@ -1,6 +1,6 @@
 # VELOOP giveaway API
 
-Batch 3 runs Express against a real MongoDB replica set. The React demo still runs independently. No real funds, deliveries or user accounts are involved. Use fictional claim details only.
+Batch 4 runs Express against a real MongoDB replica set. The React demo still runs independently. No real funds, deliveries or user accounts are involved. Use fictional claim details only.
 
 ## Start on Windows, macOS or Linux
 
@@ -13,7 +13,7 @@ npm test
 npm start
 ```
 
-Setup creates an ignored .env file with unique member and administrator tokens. It refuses to overwrite an existing file. Run it only once. Keep tokens out of commits, screenshots and browser bundles. The server binds to 127.0.0.1 and refuses production mode. Development watch mode is available with `npm run dev`. Wallet changes and entries survive restarts.
+Setup appends missing keys and local demo passwords to an ignored .env file. Keep these private. Existing passwords are provisioned only on first use. Keep tokens out of commits, screenshots and browser bundles. The server binds to 127.0.0.1 and refuses production mode. Development watch mode is available with `npm run dev`. Wallet changes and entries survive restarts.
 
 ## Try the demo in PowerShell
 
@@ -22,7 +22,9 @@ Open a second terminal in the backend directory.
 ```powershell
 $api = "http://127.0.0.1:4000/api"
 $settings = Get-Content .env -Raw | ConvertFrom-StringData
-$headers = @{ Authorization = "Bearer $($settings.MEMBER_TOKEN)" }
+$body = @{ username = "member"; password = $settings.MEMBER_PASSWORD } | ConvertTo-Json
+$login = Invoke-RestMethod "$api/auth/login" -Method Post -ContentType "application/json" -Body $body
+$headers = @{ Authorization = "Bearer $($login.data.accessToken)"; "X-Device-ID" = [guid]::NewGuid().ToString() }
 Invoke-RestMethod "$api/health"
 Invoke-RestMethod "$api/giveaways/current"
 Invoke-RestMethod "$api/wallet" -Headers $headers
@@ -39,6 +41,8 @@ All paths below start with /api. Send JSON for writes and Authorization with a B
 
 | Method and path | Access | Purpose |
 | --- | --- | --- |
+| POST /auth/login | Public | Send username and password for a 15-minute access token |
+| POST /auth/logout | Signed in | Revoke the current session |
 | GET /health | Public | Read process and storage status |
 | GET /giveaways/current | Public | List active and upcoming events, ordered by opening time |
 | GET /giveaways/previous | Public | List ended and archived events |
@@ -67,10 +71,18 @@ The service uses the event configuration to validate the prize type. The API nev
 
 ## Local database
 
-The first start downloads MongoDB 7.0.24. The local single-member replica set listens only on loopback, port 27138. Its files live in the ignored .mongo folder. This development database lacks database-level authentication. Use only on a trusted private computer with fictional data. Keep .env private and preserve CLAIM_KEY with the database. If upgrading Batch 2, add a new random 32-byte hex CLAIM_KEY to the local .env before starting. The setup script refuses to overwrite a file.
+The first start downloads MongoDB 7.0.24. The local single-member replica set listens only on loopback, port 27138. Its files live in the ignored .mongo folder. This development database lacks database-level authentication. Use only on a trusted private computer with fictional data. Keep .env private and preserve CLAIM_KEY with the database. When upgrading a previous batch run npm run setup again. It preserves existing keys. Legacy static tokens are ignored.
 
 An optional MONGO_URI must reference a dedicated replica set or sharded cluster. External databases are never seeded automatically. Existing demo credentials are for local use only.
 
 The wallet debit, event counter, participation, ledger and successful audit record share a transaction. The event lock serializes draws with entries. Compound unique indexes prevent duplicate entries, winners and claims. Delivery details are encrypted with AES-256-GCM and excluded from normal reads. Tests use a temporary replica, including an actual restart on port 27149. The original in-memory service remains a test fixture.
 
 In the downloadable trial ZIP, Start-Trial.cmd runs a separate disposable MongoDB instance. Its walkthrough resets on exit. Run npm start in backend to use the persistent database.
+
+## Local identity and abuse checks
+
+Local setup provisions member and admin credentials. The database stores salted scrypt password hashes. JWT verification checks signature, issuer, audience and lifetime. MongoDB supplies the current role, block status and session validity on every protected request. Signing out revokes that session. Sign in again after expiry. The admin login uses the username admin and ADMIN_PASSWORD from .env. Never put either password in React.
+
+The API accepts an optional X-Device-ID (a random local identifier of 16 to 128 letters, numbers, hyphens or underscores). Without it the session ID is used. The API stores keyed hashes of device and network signals. Shared devices contribute 45 points, shared networks 10, accounts under one day old 15, and four recent rejected joins 35. Scores from 30 are logged. At 45 an entry is held without charging, and at 80 it is blocked. These are demo thresholds pending business approval. Device IDs are user-controlled hints. IP sharing alone cannot block an entry. Duplicate entries are independently rejected and logged.
+
+This is a local development build. It has no production account provider, shared rate-limit store, human review dashboard or password recovery. The trial fixtures and login helper are isolated from the normal server. Use only fictional delivery details.

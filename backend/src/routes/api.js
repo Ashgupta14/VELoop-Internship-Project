@@ -18,6 +18,29 @@ export function routes(service, sessions) {
     (fn, status = 200) =>
     async (req, res) =>
       res.status(status).json({ data: await fn(req) });
+  if (sessions.login) {
+    const loginLimit = rateLimit({
+      windowMs: 60000,
+      limit: 8,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: "RATE_LIMITED" },
+    });
+    api.post(
+      "/auth/login",
+      loginLimit,
+      (req, res, next) => {
+        res.set("Cache-Control", "no-store");
+        next();
+      },
+      send((req) => sessions.login(req.body)),
+    );
+    api.post(
+      "/auth/logout",
+      authorize(sessions),
+      send((req) => sessions.logout(req.user)),
+    );
+  }
   api.get(
     "/health",
     send(() => ({ status: "ok", storage: service.storage ?? "memory" })),

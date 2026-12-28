@@ -26,6 +26,8 @@ export function models(connection) {
   const User = model("User", {
     _id: String,
     alias: String,
+    role: { type: String, enum: ["member", "admin"] },
+    passwordHash: { type: String, select: false },
     blocked: Boolean,
     createdAt: Number,
   });
@@ -72,6 +74,8 @@ export function models(connection) {
       transactionId: String,
       createdAt: Number,
       eligible: Boolean,
+      deviceHash: String,
+      networkHash: String,
       entryAmount: Number,
       entryCurrency: String,
     },
@@ -127,9 +131,29 @@ export function models(connection) {
   const Fraud = model("FraudEvent", {
     ...key,
     riskScore: Number,
+    deviceHash: String,
+    networkHash: String,
+    requestId: String,
     signals: [String],
     action: String,
     createdAt: Number,
   });
-  return { User, Wallet, Prize, Event, Entry, Tx, Winner, Claim, Audit, Fraud };
+  const Session = model("LoginSession", {
+    _id: String,
+    userId: String,
+    expiresAt: { type: Date, expires: 0 },
+  });
+  return {
+    Session,
+    User,
+    Wallet,
+    Prize,
+    Event,
+    Entry,
+    Tx,
+    Winner,
+    Claim,
+    Audit,
+    Fraud,
+  };
 }
