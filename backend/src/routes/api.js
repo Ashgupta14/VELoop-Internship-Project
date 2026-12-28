@@ -20,7 +20,7 @@ export function routes(service, sessions) {
       res.status(status).json({ data: await fn(req) });
   api.get(
     "/health",
-    send(() => ({ status: "ok", storage: "memory" })),
+    send(() => ({ status: "ok", storage: service.storage ?? "memory" })),
   );
   api.get("/wallet", member, send(c.wallet));
   api.get("/wallet/transactions", member, send(c.transactions));

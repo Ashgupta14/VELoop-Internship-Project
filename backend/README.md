@@ -1,6 +1,6 @@
 # VELOOP giveaway API
 
-Batch 2 provides a local Express API using a single in-memory store. The React demo still runs independently. No real funds, deliveries or user accounts are involved. Use fictional claim details only.
+Batch 3 runs Express against a real MongoDB replica set. The React demo still runs independently. No real funds, deliveries or user accounts are involved. Use fictional claim details only.
 
 ## Start on Windows, macOS or Linux
 
@@ -13,7 +13,7 @@ npm test
 npm start
 ```
 
-Setup creates an ignored .env file with unique member and administrator tokens. It refuses to overwrite an existing file. Run it only once. Keep tokens out of commits, screenshots and browser bundles. The server binds to 127.0.0.1 and refuses production mode. Development watch mode is available with `npm run dev`. All entries and changes disappear when the process restarts.
+Setup creates an ignored .env file with unique member and administrator tokens. It refuses to overwrite an existing file. Run it only once. Keep tokens out of commits, screenshots and browser bundles. The server binds to 127.0.0.1 and refuses production mode. Development watch mode is available with `npm run dev`. Wallet changes and entries survive restarts.
 
 ## Try the demo in PowerShell
 
@@ -65,8 +65,12 @@ Active IDs are iphone, watch, airpods, amazon-2000, amazon-500 and amazon-20. Th
 
 The service uses the event configuration to validate the prize type. The API never returns delivery fields. Error categories include 400 for invalid input, 401 for missing credentials, 403 for blocked actions, 404 for unknown events, 409 for entry and draw conflicts, 413 for payloads over 8 KB and 429 after 30 write attempts per minute per IP.
 
-## Implementation boundaries
+## Local database
 
-The server clock controls upcoming, active, ended and archived states. An admin draw samples eligible accounts without replacement and excludes blocked accounts. The HTTP tests advance a test clock to exercise closing, new rounds and winner limits without a public time override.
+The first start downloads MongoDB 7.0.24. The local single-member replica set listens only on loopback, port 27138. Its files live in the ignored .mongo folder. This development database lacks database-level authentication. Use only on a trusted private computer with fictional data. Keep .env private and preserve CLAIM_KEY with the database. If upgrading Batch 2, add a new random 32-byte hex CLAIM_KEY to the local .env before starting. The setup script refuses to overwrite a file.
 
-The local store only supports one process. The synchronous join path guards against duplicate requests in that process. MongoDB transactions, unique indexes, durable audit history and multi-instance concurrency tests belong to Batch 3. Replace demo tokens with verified account authentication and implement fraud controls before deployment. The frontend must use API data in Batch 5. No real claim information should be collected in this demo.
+An optional MONGO_URI must reference a dedicated replica set or sharded cluster. External databases are never seeded automatically. Existing demo credentials are for local use only.
+
+The wallet debit, event counter, participation, ledger and successful audit record share a transaction. The event lock serializes draws with entries. Compound unique indexes prevent duplicate entries, winners and claims. Delivery details are encrypted with AES-256-GCM and excluded from normal reads. Tests use a temporary replica, including an actual restart on port 27149. The original in-memory service remains a test fixture.
+
+In the downloadable trial ZIP, Start-Trial.cmd runs a separate disposable MongoDB instance. Its walkthrough resets on exit. Run npm start in backend to use the persistent database.

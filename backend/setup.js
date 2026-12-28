@@ -5,6 +5,7 @@ writeFileSync(
   ".env",
   `MEMBER_TOKEN=${token()}
 ADMIN_TOKEN=${token()}
+CLAIM_KEY=${token()}
 CLIENT_URL=http://localhost:5173
 PORT=4000
 `,

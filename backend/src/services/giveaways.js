@@ -14,7 +14,7 @@ const text = z
   .min(2)
   .max(120)
   .regex(/^[^<>\p{Cc}]+$/u);
-const schemas = {
+export const schemas = {
   PHYSICAL: z.strictObject({
     name: text,
     phone: z.string().regex(/^[6-9]\d{9}$/),

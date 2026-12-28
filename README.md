@@ -18,7 +18,7 @@ Run `npm test` and `npm run build` from the frontend directory to verify the pro
 
 ## Giveaway API
 
-The [Express backend](backend/) runs independently of the frontend in this batch. See the [API guide](backend/README.md) for local setup, demo access and endpoint examples. Data resets on restart. Do not use real personal information.
+The [Express backend](backend/) runs independently of the frontend in Batch 3. See the [API guide](backend/README.md) for local setup, demo access and endpoint examples. MongoDB stores local API data across restarts. Do not use real personal information.
 
 ```sh
 cd backend
@@ -29,3 +29,4 @@ npm start
 ```
 
 Run setup only once. Open [API health](http://127.0.0.1:4000/api/health) after starting the server.
+Open VELOOP.code-workspace in VS Code to see both apps together. Each folder has its own package.json.

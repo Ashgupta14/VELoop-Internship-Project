@@ -3,3 +3,6 @@ node_modules/
 !.env.example
 coverage/
 *.log
+.mongo/
+records.json
+VELOOP-Trial.html
