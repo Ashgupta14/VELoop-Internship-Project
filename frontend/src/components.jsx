@@ -14,13 +14,14 @@ import {
   Play,
   PartyPopper,
 } from "lucide-react";
-import { day, prizes, date, results, me, enter } from "./model";
+import { date } from "./model";
 import c from "./ui.module.css";
 const assets = import.meta.glob("./art/*.webp", {
   eager: true,
   import: "default",
 });
-const art = (id) => assets["./art/" + id + ".webp"];
+const art = (id) =>
+  assets["./art/" + id + ".webp"] || assets["./art/gift.webp"];
 function clock(ms) {
   const t = Math.max(0, Math.ceil(ms / 1000));
   return [
@@ -67,7 +68,10 @@ function Modal({ title, close, children }) {
     <dialog
       ref={ref}
       aria-labelledby="dialogtitle"
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
       onClick={(e) => {
         if (e.target === ref.current) close();
       }}
@@ -124,7 +128,7 @@ function Rules({ p, end }) {
         ],
         [
           "How are winners selected?",
-          "In this demo, results are simulated. The proposed draw selects eligible entries at random after closing. Check Winners for results. Each prize lists its own number of winners.",
+          "The server selects eligible entries at random after closing. Check Winners for results. Each prize lists its own number of winners.",
         ],
         [
           "How do I claim a prize?",
@@ -140,7 +144,7 @@ function Rules({ p, end }) {
                   " winner(s) · " +
                   p.fee +
                   " per entry. Open from " +
-                  date(end - 14 * day) +
+                  date(p.startsAt) +
                   " until " +
                   date(end) +
                   ". Check eligibility and wallet balance before entering. Follow platform rules. Claims are subject to verification.",
@@ -199,18 +203,19 @@ function Ticker({ items }) {
     </div>
   );
 }
-function Claim({ prize: p, submit }) {
+function Claim({ prize: p, submit, busy }) {
   return (
     <form
       autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        submit(Object.fromEntries(new FormData(e.currentTarget)));
       }}
     >
       <h3>{p.title}</h3>
       <p>
-        Demo only. Use fictional details. Nothing entered here is saved or sent.
+        Use fictional details only. The server encrypts your delivery details.
+        No real prize will be sent.
       </p>
       {(p.digital
         ? ["Email address"]
@@ -227,7 +232,19 @@ function Claim({ prize: p, submit }) {
           {label}
           <input
             required
-            maxLength={150}
+            name={
+              {
+                "Email address": "email",
+                "Full name": "name",
+                "Phone number": "phone",
+                "Complete address": "address",
+                City: "city",
+                State: "state",
+                "PIN code": "pin",
+              }[label]
+            }
+            minLength={2}
+            maxLength={p.digital ? 254 : 120}
             type={p.digital ? "email" : "text"}
             inputMode={
               ["Phone number", "PIN code"].includes(label)
@@ -253,102 +270,142 @@ function Claim({ prize: p, submit }) {
           />
         </label>
       ))}
-      <button className={c.primary}>Submit claim</button>
+      <button disabled={busy} className={c.primary}>
+        {busy ? "Submitting claim…" : "Submit claim"}
+      </button>
     </form>
   );
 }
-function Winners({ state, ready, history, open, now }) {
-  const [previous, set] = useState(false),
-    [limit, show] = useState(6);
-  const rows = previous ? history : ready ? results(state.win, 0) : [];
-  const mine = state.signed && rows.find((w) => w.id === me);
-  const claimEnd = mine && (mine.when || state.end) + 7 * day;
-  const status =
-    mine &&
-    ((previous ? state.previousClaims : state.claims)?.[mine.p.id] ||
-      (now >= claimEnd ? "Claim expired" : ""));
+function Loader() {
+  const [i, next] = useState(0);
+  const words = [
+    "Preparing your rewards…",
+    "Checking active giveaways…",
+    "Loading prize details…",
+  ];
+  useEffect(() => {
+    const timer = setInterval(() => next((x) => (x + 1) % 3), 2400);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div className={c.loader} role="status">
+      <img alt="" src={art("gift")} />
+      <h2>{words[i]}</h2>
+      <div className={c.skeletons} aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
+    </div>
+  );
+}
+function Winners({
+  prizes,
+  past,
+  history,
+  claim,
+  admin,
+  draw,
+  busy,
+  previous,
+  change,
+}) {
+  const won = past.filter((g) => g.mine?.won);
+  const pending = past.filter((g) => g.status === "ENDED");
   return (
     <section id="winners">
       <div className={c.tabs}>
-        {["Winners", "Previous winners"].map((name, i) => (
+        {["Winners", "Previous winners"].map((text, i) => (
           <button
-            key={name}
+            key={text}
             aria-pressed={previous === !!i}
-            onClick={() => {
-              set(!!i);
-              show(6);
-            }}
+            onClick={() => change(!!i)}
           >
-            {name}
+            {text}
           </button>
         ))}
       </div>
-      {mine && (
-        <article className={c.award}>
-          <PartyPopper />
-          <h2>You won {mine.p.title}!</h2>
-          <p>
-            {mine.round || "Reward Rush"} · Verified demo winner · Claim by{" "}
-            {date(claimEnd)}
-          </p>
-          {status ? (
-            <strong>{status}</strong>
-          ) : (
-            <button
-              className={c.primary}
-              onClick={() =>
-                open(previous ? "Claim previous prize" : "Claim your prize")
-              }
-            >
-              Claim your prize
+      {won.map((g) => (
+        <div className={c.reward} key={g.id}>
+          <img src={art(g.prizeId)} alt="" />
+          <div>
+            <small>Verified winner · {g.id}</small>
+            <h3>You won {g.title}!</h3>
+            <small>Claim deadline · {date(g.mine.claimDeadline)}</small>
+          </div>
+          {g.mine.claimStatus === "AVAILABLE" ? (
+            <button className={c.primary} onClick={() => claim(g)}>
+              Claim prize
             </button>
+          ) : (
+            <b>
+              {{
+                SUBMITTED: "Claim submitted",
+                EXPIRED: "Claim expired",
+                PROCESSING: "Under review",
+                COMPLETED: "Prize delivered",
+              }[g.mine.claimStatus] || g.mine.claimStatus}
+            </b>
           )}
-        </article>
-      )}
-      {!previous &&
-        ready &&
-        !mine &&
-        state.signed &&
-        state.entries.length > 0 && (
-          <p>
-            No win this round. Your next chance starts{" "}
-            {date(state.end + 3 * day)}.
-          </p>
-        )}
-      {!rows.length ? (
-        <div className={c.empty}>
-          <Trophy />
-          {now < state.end
-            ? "Winners will be announced after the giveaway closes."
-            : "Checking entries and finalizing results…"}
         </div>
+      ))}
+      {!previous ? (
+        <>
+          {pending.map((g) => (
+            <div key={g.id} className={c.row}>
+              <div>
+                {g.title}
+                <small>Draw pending · Entries closed</small>
+              </div>
+              {admin && (
+                <button disabled={busy} onClick={() => draw(g)}>
+                  Draw winners
+                </button>
+              )}
+            </div>
+          ))}
+          <div className={c.empty}>
+            <Trophy />
+            {prizes.some((g) => g.status === "ACTIVE")
+              ? "Winners are announced after each giveaway closes."
+              : "No active draws right now."}
+            <button className={c.link} onClick={() => change(true)}>
+              See previous winners <ChevronRight />
+            </button>
+          </div>
+        </>
       ) : (
         <>
-          {rows.slice(0, limit).map(({ p, id, mask, when, round }) => (
-            <div className={c.row} key={id}>
-              <img src={art(p.id)} alt="" />
+          {!history.length && <p>No previous winners yet.</p>}
+          {history.map(({ p, mask, when }, i) => (
+            <div key={p.id + i} className={c.row}>
+              <img alt="" src={art(p.prizeId)} />
               <div>
                 <b>{p.title}</b>
                 <small>
-                  {p.rank} · {round || "Reward Rush"} ·{" "}
-                  {date(when || state.end)}
+                  {p.rank} · {p.id} · {date(when)}
                 </small>
               </div>
-              <span>{id === me && state.signed ? "You" : mask} · Winner</span>
+              <span>{mask} · Winner</span>
             </div>
           ))}
-          {rows.length > 6 && (
-            <button
-              className={c.more}
-              onClick={() => show(limit === 6 ? rows.length : 6)}
-            >
-              {limit === 6 ? "Show all winners" : "Show fewer"}
-            </button>
-          )}
         </>
       )}
     </section>
   );
 }
-
-export { Timer, Logo, Modal, Guide, Rules, Ticker, Claim, Winners, clock, art };
+export {
+  Timer,
+  Logo,
+  Modal,
+  Guide,
+  Rules,
+  Ticker,
+  Claim,
+  Winners,
+  clock,
+  art,
+  Loader,
+};

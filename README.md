@@ -1,10 +1,38 @@
 # VELOOP Rewards
 
-The [giveaway frontend](frontend/) runs on React and Vite. This demo uses simulated accounts, wallet balances and winner data.
+Batch 5 connects the React giveaway site to Express and MongoDB. Visitors can browse events and results. Members can enter giveaways, review wallet charges and submit prize claims. Administrators can draw winners after an event closes. Use fictional details only. The wallet and prizes are for local testing.
 
-## Run locally
+## Try all five batches together
 
-Use Node.js 22.12 or newer.
+Install Node.js 22.12 or newer with npm. On Windows, extract the full ZIP and double-click **Start-Trial.cmd**. Keep the terminal open. The launcher installs dependencies, builds React and starts a temporary MongoDB replica set. Downloads require internet access.
+
+1. Open [the local trial](http://127.0.0.1:4100) once the terminal says it is ready. Choose **Log in** and **Try demo account**.
+2. Open the iPhone giveaway. Cancel once to keep 850 VEs, then confirm a 250 VE entry. Refresh and open the wallet to check the 600 VE balance and single debit.
+3. Expand the giveaway list and try the ₹20 voucher. It needs 2,000 Tokens and the member has 1,500. Check that the balance stays unchanged.
+4. Open **Winners**. Two earlier wins let you try a physical delivery form and a digital voucher claim. Use sample data and refresh to check both statuses.
+5. Sign out to hide member information. Press Ctrl+C in the terminal to stop. Restarting this trial resets all sample data.
+
+On macOS or Linux run these commands from the project root.
+
+```sh
+(cd frontend && npm ci && npm run build)
+(cd backend && npm ci && node preview.js)
+```
+
+## Develop in VS Code with persistent data
+
+Open **VELOOP.code-workspace** or run **Open-VSCode.cmd** on Windows. Start two terminals at the project root.
+
+First terminal for the [API and database](backend/README.md)
+
+```sh
+cd backend
+npm ci
+npm run setup
+npm start
+```
+
+Second terminal for the [frontend](frontend/README.md)
 
 ```sh
 cd frontend
@@ -12,27 +40,8 @@ npm ci
 npm run dev
 ```
 
-Run `npm test` and `npm run build` from the frontend directory to verify the project.
+Open [localhost on port 5173](http://localhost:5173). Use member or admin with the corresponding MEMBER_PASSWORD or ADMIN_PASSWORD generated in backend/.env. Keep the file private. After initial setup, use npm start and npm run dev in the respective folders. Local data persists under backend/.mongo. Keep the same secrets to access encrypted claims.
 
-![Giveaway homepage](frontend/docs/desktop.png)
+## Verify changes
 
-## Giveaway API
-
-The [Express backend](backend/) runs independently of the frontend through Batch 4. See the [API guide](backend/README.md) for local setup, demo access and endpoint examples. MongoDB stores local API data across restarts. Do not use real personal information.
-
-```sh
-cd backend
-npm ci
-npm run setup
-npm test
-npm start
-```
-
-Run setup only once. Open [API health](http://127.0.0.1:4000/api/health) after starting the server.
-Open VELOOP.code-workspace in VS Code to see both apps together. Each folder has its own package.json.
-
-## Cumulative trial package
-
-In the downloadable Windows ZIP, extract all files before launching. Open-VSCode.cmd opens the entire workspace. Start-Trial.cmd installs the locked API dependencies and runs the walkthrough at http://127.0.0.1:4100. The initial launch requires internet access for npm and MongoDB. The trial database is temporary. The login flow uses fictional accounts. The standalone frontend uses separate simulated state until Batch 5.
-
-To run the actual source from GitHub use the two terminal sequences above. Use the backend guide for authenticated API examples.
+Run npm test in each folder and npm run build in frontend. The API tests create isolated databases. The project is configured for local review. Public deployment and real prize fulfillment are outside this build.

@@ -1,8 +1,9 @@
+import { browserRoutes } from "./browser.js";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { authorize } from "../middleware/http.js";
 import { controllers } from "../controllers/giveaways.js";
-export function routes(service, sessions) {
+export function routes(service, sessions, trial) {
   const api = Router(),
     c = controllers(service);
   const member = authorize(sessions, "member"),
@@ -26,6 +27,7 @@ export function routes(service, sessions) {
       legacyHeaders: false,
       message: { error: "RATE_LIMITED" },
     });
+    api.use(browserRoutes(service, sessions, loginLimit, trial));
     api.post(
       "/auth/login",
       loginLimit,

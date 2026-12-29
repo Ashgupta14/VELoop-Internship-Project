@@ -287,6 +287,10 @@ export function mongoService(db, key, clock = Date.now) {
   }
   return {
     storage: "mongodb",
+    entries: async (uid) => {
+      const ids = await Entry.distinct("giveawayId", { userId: uid });
+      return Promise.all(ids.map((id) => personal(id, uid)));
+    },
     list,
     get: async (id) => details(await one(id)),
     personal,

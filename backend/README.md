@@ -1,6 +1,6 @@
 # VELOOP giveaway API
 
-Batch 4 runs Express against a real MongoDB replica set. The React demo still runs independently. No real funds, deliveries or user accounts are involved. Use fictional claim details only.
+Batch 5 connects the React client to Express and a MongoDB replica set. Use fictional account and claim details only.
 
 ## Start on Windows, macOS or Linux
 
@@ -86,3 +86,9 @@ Local setup provisions member and admin credentials. The database stores salted 
 The API accepts an optional X-Device-ID (a random local identifier of 16 to 128 letters, numbers, hyphens or underscores). Without it the session ID is used. The API stores keyed hashes of device and network signals. Shared devices contribute 45 points, shared networks 10, accounts under one day old 15, and four recent rejected joins 35. Scores from 30 are logged. At 45 an entry is held without charging, and at 80 it is blocked. These are demo thresholds pending business approval. Device IDs are user-controlled hints. IP sharing alone cannot block an entry. Duplicate entries are independently rejected and logged.
 
 This is a local development build. It has no production account provider, shared rate-limit store, human review dashboard or password recovery. The trial fixtures and login helper are isolated from the normal server. Use only fictional delivery details.
+
+## Browser integration
+
+POST /api/session accepts username and password. It sets a 15-minute HttpOnly, SameSite=Strict cookie scoped to /api. GET /api/session returns the role and trial flag. GET /api/me/entries returns the signed-in member’s entries. POST /api/session/logout revokes the session and clears the cookie. Browser writes require the configured origin. The bearer login endpoint remains available for API clients.
+
+Only the isolated local preview registers POST /api/session/trial. It provisions a temporary member and serves the built frontend on 127.0.0.1 port 4100. The normal server has no demo login shortcut.

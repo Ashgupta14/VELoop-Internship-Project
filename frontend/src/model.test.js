@@ -1,31 +1,66 @@
-import { test } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
-import { enter, fresh, prizes, results, me } from "./model.js";
-for (const p of prizes)
-  test(p.id + ": debit once, reject invalid entries", () => {
-    const s = fresh(),
-      now = Date.now();
-    s.wallet = { ...s.wallet, Tokens: 2500 };
-    const updated = enter(s, p, now);
-    assert.deepEqual(updated.wallet, {
-      ...s.wallet,
-      [p.currency]: s.wallet[p.currency] - p.cost,
-    });
-    assert.deepEqual(updated.entries, [p.id]);
-    assert.equal(enter(updated, p, now), updated);
-    for (const invalid of [
-      fresh("Visitor"),
-      fresh("Low balance"),
-      fresh("Upcoming"),
-      fresh("Non-winner"),
-    ])
-      assert.equal(enter(invalid, p, now), invalid);
-    assert.equal(enter(s, p, s.end), s);
+import { mapEvents, prize, timeLeft, label } from "./model.js";
+import { snapshot, api } from "./api.js";
+const g = {
+  id: "live",
+  prizeId: "iphone",
+  amount: 12500,
+  currency: "Tokens",
+  status: "ACTIVE",
+  startsAt: 150,
+  endsAt: 250,
+  participants: 3,
+};
+test("price and count follow the server", () => {
+  assert.equal(prize(g).fee, "12,500 Tokens");
+  assert.equal(prize(g).users, 3);
+  assert.equal(prize({ ...g, amount: 5, currency: "VEs" }).fee, "5 VEs");
+});
+test("countdown uses opening or closing time", () => {
+  assert.equal(timeLeft(g, 160), 90);
+  assert.equal(timeLeft({ ...g, status: "UPCOMING" }, 120), 30);
+  assert.equal(label({ status: "ENDED" }), "Closed");
+});
+test("repeated prizes keep their own entries and winner records", () => {
+  const old = { ...g, id: "old", status: "ARCHIVED" };
+  const data = mapEvents({
+    current: [g],
+    past: [old],
+    entries: [{ giveawayId: "old", joined: true }],
+    draws: [
+      {
+        giveawayId: "old",
+        winners: [{ displayName: "M***", selectedAt: 123 }],
+      },
+    ],
   });
-test("Winner fixtures respect distribution and identity", () => {
-  const rows = results("watch", 0);
-  assert.equal(rows.filter((w) => w.id === me).length, 1);
-  assert.equal(rows.find((w) => w.id === me).p.id, "watch");
-  for (const p of prizes)
-    assert.equal(rows.filter((w) => w.p === p).length, p.count);
+  assert.equal(data.prizes[0].mine, undefined);
+  assert.equal(data.past[0].mine.joined, true);
+  assert.equal(data.history[0].p.id, "old");
+  assert.equal(data.history[0].mask, "M***");
+});
+test("empty public feed needs no private requests", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (path) => {
+    calls.push(path);
+    return Response.json({
+      data: path === "/api/session" ? { role: null } : [],
+    });
+  });
+  const result = await snapshot();
+  assert.equal(result.wallet, null);
+  assert.equal(calls.length, 4);
+  assert.equal(mapEvents(result).events.size, 0);
+});
+test("duplicate requests and lost connections produce actionable errors", async (t) => {
+  const f = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: "ALREADY_PARTICIPATING" }, { status: 409 }),
+  );
+  await assert.rejects(api("join", {}), /No additional fee/);
+  f.mock.mockImplementation(() => {
+    throw Error("offline");
+  });
+  await assert.rejects(api("join", {}), /Refresh/);
+  await assert.rejects(snapshot(), /retry/);
 });
