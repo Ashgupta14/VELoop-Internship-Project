@@ -1184,6 +1184,9 @@ label {
   margin-top: 24px;
 }
 .trial {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }

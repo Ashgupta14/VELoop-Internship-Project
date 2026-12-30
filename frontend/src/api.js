@@ -1,4 +1,6 @@
 const messages = {
+  FEE_CHANGED:
+    "The entry fee changed. Review the new price before joining. No charge was made.",
   INVALID_CREDENTIALS: "Check your username and password.",
   INVALID_LOGIN: "Please enter a valid username and password.",
   LOGIN_REQUIRED: "Your session has ended. Please log in again.",
@@ -66,32 +68,15 @@ export async function api(path, body) {
   return payload.data;
 }
 export async function snapshot() {
-  const [session, current, past, draws] = await Promise.all(
-    [
-      "session",
-      "giveaways/current",
-      "giveaways/previous",
-      "giveaways/previous/winners",
-    ].map((path) => api(path)),
-  );
-  const [wallet, entries, ledger] =
-    session.role === "member"
-      ? await Promise.all(
-          ["wallet", "me/entries", "wallet/transactions"].map((path) =>
-            api(path),
-          ),
-        )
-      : [null, [], []];
-  return {
-    session,
-    current,
-    past,
-    draws,
-    wallet,
-    entries,
-    ledger,
-    offset:
-      (current[0]?.serverTime ?? past[0]?.serverTime ?? Date.now()) -
-      Date.now(),
-  };
+  const data = await api("dashboard");
+  if (
+    !data.session ||
+    !Number.isFinite(data.serverTime) ||
+    !["current", "past", "draws", "entries", "ledger"].every((k) =>
+      Array.isArray(data[k]),
+    ) ||
+    (data.session.role === "member" && !data.wallet)
+  )
+    throw Error("Incomplete response. Please retry.");
+  return { ...data, offset: data.serverTime - Date.now() };
 }

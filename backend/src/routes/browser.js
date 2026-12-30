@@ -20,9 +20,24 @@ export function browserRoutes(service, sessions, limit, trial) {
     }
     next();
   });
-  router.get("/session", async (req, res) => {
+  async function identify(req) {
     const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
-    const user = token ? await sessions.get(token, req) : null;
+    return token ? sessions.get(token, req) : null;
+  }
+  router.get("/dashboard", async (req, res) => {
+    const user = await identify(req);
+    const feed = await service.dashboard(
+      user?.role === "member" ? user.id : null,
+    );
+    res.json({
+      data: {
+        ...feed,
+        session: { role: user?.role ?? null, trial: Boolean(trial) },
+      },
+    });
+  });
+  router.get("/session", async (req, res) => {
+    const user = await identify(req);
     res.json({ data: { role: user?.role ?? null, trial: Boolean(trial) } });
   });
   const signIn = async (body, res) => {
@@ -34,8 +49,14 @@ export function browserRoutes(service, sessions, limit, trial) {
     res.json({ data: { role, expiresIn } });
   };
   router.post("/session", limit, (req, res) => signIn(req.body, res));
-  if (trial)
-    router.post("/session/trial", limit, (req, res) => signIn(trial, res));
+  if (trial) {
+    router.post("/session/trial", limit, (req, res) =>
+      signIn(trial.member, res),
+    );
+    router.post("/session/trial-admin", limit, (req, res) =>
+      signIn(trial.admin, res),
+    );
+  }
   router.post("/session/logout", authorize(sessions), async (req, res) => {
     await sessions.logout(req.user);
     res.clearCookie(cookieName, options).json({ data: { signedOut: true } });

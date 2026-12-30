@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/manrope";
 import {
@@ -141,20 +141,28 @@ function App() {
       remind((items) => items.filter((id) => id !== started.id));
     }
     if (
+      (modal === "My account" && !data.session.role) ||
       (modal === "Confirm participation" &&
         !data.current.some(
           (g) => g.id === target?.id && g.status === "ACTIVE",
         )) ||
+      (modal === "Claim your prize" &&
+        !data.entries.some(
+          (e) => e.giveawayId === target?.id && e.claimStatus === "AVAILABLE",
+        )) ||
+      (modal === "Draw winners" &&
+        (!data.past.some((g) => g.id === target?.id && g.status === "ENDED") ||
+          data.session.role !== "admin")) ||
       (modal &&
-        !data.session.role &&
+        data.session.role !== "member" &&
         [
-          "My account",
           "My wallet",
           "My entries",
           "Confirm participation",
           "Claim your prize",
           "Insufficient balance",
-          "Draw winners",
+          "Entry confirmed",
+          "Claim submitted",
         ].includes(modal))
     ) {
       open("");
@@ -187,6 +195,7 @@ function App() {
       setBusy(false);
     }
   }
+  const model = useMemo(() => (data ? mapEvents(data) : null), [data]);
   if (!data)
     return (
       <main className={c.wrap}>
@@ -211,7 +220,7 @@ function App() {
       </main>
     );
   const { session, wallet, ledger } = data,
-    { events, prizes, history, past } = mapEvents(data);
+    { events, prizes, history, past } = model;
   const signed = session.role === "member",
     admin = session.role === "admin";
   const p = [...events.values()].find((x) => route === "#/giveaway/" + x.id);
@@ -226,8 +235,8 @@ function App() {
     enough = p && balance >= p.cost;
   const account = () =>
     open(signed ? "My wallet" : admin ? "My account" : "Log in");
-  const login = (body) =>
-    submit(body ? "session" : "session/trial", body || {}, () => {
+  const login = (body, trialPath = "session/trial") =>
+    submit(body ? "session" : trialPath, body || {}, () => {
       open("");
       if (route === "#/login") location.hash = loginReturn.current;
     });
@@ -652,13 +661,22 @@ function App() {
               </form>
               {session.trial && (
                 <div className={c.trial}>
-                  <p>Try all five batches using a temporary member account.</p>
+                  <p>
+                    Local trial · Choose a role to test entries or draw winners.
+                  </p>
                   <button
                     disabled={busy}
                     className={c.link}
                     onClick={() => login()}
                   >
                     Try demo account <ArrowRight />
+                  </button>
+                  <button
+                    disabled={busy}
+                    className={c.link}
+                    onClick={() => login(null, "session/trial-admin")}
+                  >
+                    Try admin draw <Trophy />
                   </button>
                 </div>
               )}
@@ -792,7 +810,12 @@ function App() {
                   onClick={() =>
                     submit(
                       "giveaways/" + encodeURIComponent(p.id) + "/join",
-                      {},
+                      {
+                        expectedFee: {
+                          amount: target.amount,
+                          currency: target.currency,
+                        },
+                      },
                       () => open("Entry confirmed"),
                     )
                   }

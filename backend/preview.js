@@ -11,8 +11,29 @@ if (process.env.NODE_ENV === "production")
 const origin = "http://127.0.0.1:4100";
 const store = await openDatabase();
 const secret = () => randomBytes(32).toString("hex");
-const trial = { username: "member", password: secret() };
-await provision(store.db, trial.username, trial.password, "member");
+const trial = {
+  member: { username: "member", password: secret() },
+  admin: { username: "admin", password: secret() },
+};
+for (const [role, credentials] of Object.entries(trial))
+  await provision(store.db, credentials.username, credentials.password, role);
+// A separate, closed fixture lets reviewers draw without changing the live rounds.
+const now = Date.now();
+const giveawayId = "trial-iphone";
+const sample = await store.db.Event.findById("iphone").lean();
+await store.db.Event.create({
+  ...sample,
+  _id: giveawayId,
+  endsAt: now - 60000,
+  participants: 1,
+});
+await store.db.Entry.create({
+  giveawayId,
+  userId: "member",
+  prizeId: "iphone",
+  createdAt: now - 120000,
+  eligible: true,
+});
 const sessions = authentication(store.db, secret(), secret());
 const service = mongoService(store.db, randomBytes(32));
 const app = express();

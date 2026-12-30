@@ -50,12 +50,32 @@ test("browser session, entry and sign out against MongoDB", async (t) => {
   }
   assert.deepEqual(await call("session", 200), { role: null, trial: false });
   await call("session/trial", 404, {});
+  await call("session/trial-admin", 404, {});
   await call("session", 401, { username, password: random() });
   await call("session", 200, { username, password });
   assert.equal((await call("session", 200)).role, "member");
   await call("giveaways/iphone/join", 403, {}, "https://other.example");
   assert.equal((await call("wallet", 200)).VEs, 850);
-  await call("giveaways/iphone/join", 201, {});
+  await t.test(
+    "reject stale fees or currencies without creating a transaction",
+    async () => {
+      for (const expectedFee of [
+        { amount: 100, currency: "VEs" },
+        { amount: 250, currency: "Tokens" },
+      ])
+        await call("giveaways/iphone/join", 409, { expectedFee });
+      await call("giveaways/iphone/join", 400, {
+        expectedFee: { amount: -1, currency: "VEs" },
+      });
+      const d = await call("dashboard", 200);
+      assert.equal(d.wallet.VEs, 850);
+      assert.deepEqual(d.ledger, []);
+      assert.ok(!d.entries.some((e) => e.giveawayId === "iphone"));
+    },
+  );
+  await call("giveaways/iphone/join", 201, {
+    expectedFee: { amount: 250, currency: "VEs" },
+  });
   await call("giveaways/iphone/join", 409, {});
   assert.equal((await call("wallet", 200)).VEs, 600);
   assert.ok(
@@ -63,6 +83,32 @@ test("browser session, entry and sign out against MongoDB", async (t) => {
       (e) => e.giveawayId === "iphone" && e.joined,
     ),
   );
+  await t.test(
+    "member dashboard matches the wallet, entries and public results",
+    async () => {
+      const d = await call("dashboard", 200);
+      assert.equal(d.session.role, "member");
+      assert.equal(d.wallet.VEs, 600);
+      assert.deepEqual(d.ledger, await call("wallet/transactions", 200));
+      assert.deepEqual(d.draws, await call("giveaways/previous/winners", 200));
+      assert.deepEqual(
+        d.entries.find((e) => e.giveawayId === "iphone"),
+        await call("giveaways/iphone/my-status", 200),
+      );
+      assert.doesNotMatch(
+        JSON.stringify(d),
+        /"(userId|passwordHash|details|networkHash|deviceHash|sessionId)"/,
+      );
+    },
+  );
   await call("session/logout", 200, {});
+  await t.test("revoked cookie returns only public data", async () => {
+    const d = await call("dashboard", 200);
+    assert.equal(d.session.role, null);
+    assert.equal(d.wallet, null);
+    assert.deepEqual(d.entries, []);
+    assert.deepEqual(d.ledger, []);
+    assert.equal(d.draws.length, 2);
+  });
   await call("me/entries", 401);
 });

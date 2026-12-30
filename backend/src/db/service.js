@@ -38,9 +38,10 @@ export function mongoService(db, key, clock = Date.now) {
           ? "ARCHIVED"
           : "ENDED";
   }
-  async function details({ _id, finalized, ...g }) {
-    const { title, type } = await Prize.findById(g.prizeId).lean();
-    const now = clock();
+  async function details(g) {
+    return describe(g, await Prize.findById(g.prizeId).lean(), clock());
+  }
+  function describe({ _id, finalized, ...g }, { title, type }, now) {
     return {
       id: _id,
       ...g,
@@ -54,7 +55,7 @@ export function mongoService(db, key, clock = Date.now) {
     const rows = await Event.find({
       endsAt: past ? { $lte: clock() } : { $gt: clock() },
     })
-      .sort(past ? { endsAt: -1 } : { startsAt: 1 })
+      .sort(past ? { endsAt: -1, _id: 1 } : { startsAt: 1 })
       .lean();
     return Promise.all(rows.map(details));
   }
@@ -66,17 +67,19 @@ export function mongoService(db, key, clock = Date.now) {
       Winner.findOne(filter).lean(),
       Claim.findOne(filter).lean(),
     ]);
+    return participation(g, e, w, c, clock());
+  }
+  function participation(g, e, w, c, now) {
     const deadline = w ? w.selectedAt + 7 * day : null;
     return {
-      giveawayId: id,
-      status: status(g, clock()),
+      giveawayId: g._id,
+      status: status(g, now),
       joined: !!e,
       joinedAt: e?.createdAt ?? null,
       won: !!w,
       claimDeadline: deadline,
       claimStatus:
-        c?.status ??
-        (w ? (clock() >= deadline ? "EXPIRED" : "AVAILABLE") : null),
+        c?.status ?? (w ? (now >= deadline ? "EXPIRED" : "AVAILABLE") : null),
     };
   }
   async function winners(id) {
@@ -148,7 +151,7 @@ export function mongoService(db, key, clock = Date.now) {
       throw err;
     }
   }
-  function join(id, uid, signals) {
+  function join(id, uid, signals, expectedFee) {
     return action("JOIN", id, uid, async (session) => {
       const g = await one(id, session);
       const account = await member(uid, session);
@@ -159,6 +162,11 @@ export function mongoService(db, key, clock = Date.now) {
       if (now < g.startsAt) throw new ApiError(409, "GIVEAWAY_NOT_ACTIVE");
       if (await Entry.exists(filter).session(session))
         throw new ApiError(409, "ALREADY_PARTICIPATING");
+      if (
+        expectedFee &&
+        (g.amount !== expectedFee.amount || g.currency !== expectedFee.currency)
+      )
+        throw new ApiError(409, "FEE_CHANGED");
       const risk = await assess(db, session, account, id, signals, now);
       if (risk) {
         if (risk.action !== "OBSERVED") {
@@ -285,7 +293,97 @@ export function mongoService(db, key, clock = Date.now) {
       return receipt;
     });
   }
+  // One transaction keeps entries, debits and event boundaries consistent.
+  // Read collections sequentially because the session cannot run parallel queries.
+  function dashboard(uid) {
+    return tx(async (session) => {
+      const events = await Event.find().session(session).lean();
+      const serverTime = clock();
+      const byId = new Map(events.map((g) => [g._id, g]));
+      const catalog = new Map(
+        (await Prize.find().session(session).lean()).map((p) => [p._id, p]),
+      );
+      const current = [],
+        past = [];
+      for (const g of events) {
+        const list = g.endsAt > serverTime ? current : past;
+        list.push(describe(g, catalog.get(g.prizeId), serverTime));
+      }
+      current.sort((a, b) => a.startsAt - b.startsAt);
+      past.sort(
+        (a, b) =>
+          b.endsAt - a.endsAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      );
+      const draws = past
+        .filter((g) => g.status === "ARCHIVED")
+        .map((g) => ({
+          giveawayId: g.id,
+          title: g.title,
+          finalized: true,
+          winners: [],
+        }));
+      const groups = new Map(draws.map((d) => [d.giveawayId, d.winners]));
+      const wins = await Winner.find(
+        { giveawayId: { $in: [...groups.keys()] } },
+        "giveawayId userId selectedAt prizeId",
+      )
+        .session(session)
+        .lean();
+      const users = await User.find(
+        { _id: { $in: [...new Set(wins.map((w) => w.userId))] } },
+        "alias",
+      )
+        .session(session)
+        .lean();
+      const aliases = new Map(users.map((u) => [u._id, u.alias]));
+      const mine = new Map();
+      for (const w of wins) {
+        groups.get(w.giveawayId).push({
+          displayName: aliases.get(w.userId) || "VE••",
+          prizeId: w.prizeId,
+          selectedAt: w.selectedAt,
+        });
+        if (uid && w.userId === uid) mine.set(w.giveawayId, w);
+      }
+      const feed = {
+        serverTime,
+        current,
+        past,
+        draws,
+        wallet: null,
+        ledger: [],
+        entries: [],
+      };
+      if (!uid) return feed;
+      const filter = { userId: uid };
+      feed.wallet = await Wallet.findById(uid, "-_id").session(session).lean();
+      if (!feed.wallet) throw new ApiError(404, "WALLET_NOT_FOUND");
+      feed.ledger = await Tx.find(filter, "-_id -userId")
+        .sort({ createdAt: -1 })
+        .session(session)
+        .lean();
+      const entries = await Entry.find(filter, "giveawayId createdAt")
+        .session(session)
+        .lean();
+      const claims = new Map(
+        (
+          await Claim.find(filter, "giveawayId status").session(session).lean()
+        ).map((c) => [c.giveawayId, c]),
+      );
+      feed.entries = entries.map((e) =>
+        participation(
+          byId.get(e.giveawayId),
+          e,
+          mine.get(e.giveawayId),
+          claims.get(e.giveawayId),
+          serverTime,
+        ),
+      );
+      return feed;
+    });
+  }
   return {
+    dashboard,
     storage: "mongodb",
     entries: async (uid) => {
       const ids = await Entry.distinct("giveawayId", { userId: uid });
@@ -310,9 +408,9 @@ export function mongoService(db, key, clock = Date.now) {
     },
     history: async () =>
       Promise.all(
-        (await Event.find({ finalized: true }).sort({ endsAt: -1 })).map((g) =>
-          winners(g._id),
-        ),
+        (
+          await Event.find({ finalized: true }).sort({ endsAt: -1, _id: 1 })
+        ).map((g) => winners(g._id)),
       ),
   };
 }

@@ -1,6 +1,14 @@
 import { ApiError } from "../services/giveaways.js";
 import { z } from "zod";
-const input = z.strictObject({ giveawayId: z.string().optional() });
+const input = z.strictObject({
+  giveawayId: z.string().optional(),
+  expectedFee: z
+    .strictObject({
+      amount: z.number().int().positive(),
+      currency: z.enum(["VEs", "Tokens", "SVEs"]),
+    })
+    .optional(),
+});
 export function controllers(s) {
   return {
     current: () => s.list(false),
@@ -19,7 +27,12 @@ export function controllers(s) {
           check.data.giveawayId !== req.params.id)
       )
         throw new ApiError(400, "INVALID_JOIN_REQUEST");
-      return s.join(req.params.id, req.user.id, req.user.signals);
+      return s.join(
+        req.params.id,
+        req.user.id,
+        req.user.signals,
+        check.data.expectedFee,
+      );
     },
     claim: (req) => s.claim(req.params.id, req.user.id, req.body),
     myClaim: (req) => s.myClaim(req.params.id, req.user.id),

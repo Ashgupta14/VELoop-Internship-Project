@@ -91,4 +91,8 @@ This is a local development build. It has no production account provider, shared
 
 POST /api/session accepts username and password. It sets a 15-minute HttpOnly, SameSite=Strict cookie scoped to /api. GET /api/session returns the role and trial flag. GET /api/me/entries returns the signed-in member’s entries. POST /api/session/logout revokes the session and clears the cookie. Browser writes require the configured origin. The bearer login endpoint remains available for API clients.
 
-Only the isolated local preview registers POST /api/session/trial. It provisions a temporary member and serves the built frontend on 127.0.0.1 port 4100. The normal server has no demo login shortcut.
+Only the isolated local preview registers POST /api/session/trial and POST /api/session/trial-admin. It provisions temporary member and admin accounts and serves the built frontend on 127.0.0.1 port 4100. The normal server has no demo login shortcut.
+
+GET /api/dashboard returns events, masked results, server time and the session role. A member also receives their wallet, ledger and entry statuses. Reads use a single MongoDB snapshot with a common clock value. The route returns the full sample history. Before serving large production histories, paginate results and measure response sizes under load.
+
+The client includes expectedFee with amount and currency when it submits a join. The database determines the actual fee. If the values differ, the server returns HTTP 409 FEE_CHANGED without a debit. Existing API clients can still omit expectedFee.

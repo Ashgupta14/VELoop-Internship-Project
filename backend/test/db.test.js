@@ -22,6 +22,27 @@ test(
       key = randomBytes(32);
     let now = Date.now();
     const svc = mongoService(db, key, () => now);
+    await t.test(
+      "one clock boundary partitions events and expires old claims",
+      async () => {
+        const original = now;
+        try {
+          const g = await svc.get("iphone");
+          now = g.endsAt - 1;
+          assert.ok((await svc.dashboard()).current.some((e) => e.id === g.id));
+          now++;
+          const d = await svc.dashboard("member");
+          assert.ok(!d.current.some((e) => e.id === g.id));
+          assert.equal(d.past.find((e) => e.id === g.id).status, "ENDED");
+          assert.ok(d.entries.every((e) => e.claimStatus === "EXPIRED"));
+          assert.ok(
+            [...d.current, ...d.past].every((e) => e.serverTime === now),
+          );
+        } finally {
+          now = original;
+        }
+      },
+    );
     await t.test("two connections compete for one entry", async () => {
       const other = await openDatabase({
         uri: store.conn.client.s.url,

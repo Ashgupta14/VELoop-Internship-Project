@@ -45,12 +45,21 @@ test("empty public feed needs no private requests", async (t) => {
   t.mock.method(globalThis, "fetch", async (path) => {
     calls.push(path);
     return Response.json({
-      data: path === "/api/session" ? { role: null } : [],
+      data: {
+        session: { role: null },
+        serverTime: Date.now(),
+        current: [],
+        past: [],
+        draws: [],
+        entries: [],
+        ledger: [],
+        wallet: null,
+      },
     });
   });
   const result = await snapshot();
   assert.equal(result.wallet, null);
-  assert.equal(calls.length, 4);
+  assert.deepEqual(calls, ["/api/dashboard"]);
   assert.equal(mapEvents(result).events.size, 0);
 });
 test("duplicate requests and lost connections produce actionable errors", async (t) => {
@@ -63,4 +72,49 @@ test("duplicate requests and lost connections produce actionable errors", async 
   });
   await assert.rejects(api("join", {}), /Refresh/);
   await assert.rejects(snapshot(), /retry/);
+});
+test("one member refresh makes one request with no browser cache", async (t) => {
+  const f = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      data: {
+        session: { role: "member" },
+        serverTime: Date.now(),
+        current: [g],
+        past: [],
+        draws: [],
+        entries: [],
+        ledger: [],
+        wallet: { VEs: 600 },
+      },
+    }),
+  );
+  assert.equal((await snapshot()).wallet.VEs, 600);
+  assert.equal(f.mock.calls.length, 1);
+  const [url, opts] = f.mock.calls[0].arguments;
+  assert.equal(url, "/api/dashboard");
+  assert.equal(opts.cache, "no-store");
+  assert.equal(opts.credentials, "same-origin");
+});
+test("incomplete dashboard prompts retry instead of showing a false balance", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      data: {
+        session: { role: "member" },
+        serverTime: 0,
+        current: [],
+        past: [],
+        draws: [],
+        ledger: [],
+        entries: [],
+        wallet: null,
+      },
+    }),
+  );
+  await assert.rejects(snapshot(), /retry/);
+});
+test("changed price gives a clear message", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: "FEE_CHANGED" }, { status: 409 }),
+  );
+  await assert.rejects(api("giveaways/iphone/join", {}), /No charge/);
 });
